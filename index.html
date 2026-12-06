@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello World</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2rem;font-family:system-ui,sans-serif;background:#ffd36e;transition:background .3s;text-align:center;padding:1rem}
+  h1{font-size:2.4rem;margin:0}
+  #msg{font-size:1.3rem;min-height:2rem}
+  #count{font-size:4rem;font-weight:700}
+  button{font-size:1.6rem;padding:1.1rem 2.2rem;border:0;border-radius:999px;background:#222;color:#fff;touch-action:manipulation}
+  button:active{transform:scale(.95)}
+</style>
+</head>
+<body>
+<h1>Hello, world! 👋</h1>
+<div id="count">0</div>
+<div id="msg">Tap the button!</div>
+<button id="btn">Tap me</button>
+<script>
+  const msgs=["Nice tap! 🎉","You did it! 🚀","Look at you go! 🌟","Git-ting started! 🌱","Keep tapping! 😄","Hello from GitHub! 💛"];
+  const colors=["#ffd36e","#9be7ff","#b8f5a8","#ffb3c7","#d0b8ff","#ffc08a"];
+  let n=0;
+  btn.onclick=()=>{n++;count.textContent=n;msg.textContent=msgs[n%msgs.length];document.body.style.background=colors[n%colors.length];if(navigator.vibrate)navigator.vibrate(30)};
+</script>
+</body>
+</html>
