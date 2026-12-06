@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Clock</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;font-family:system-ui,sans-serif;background:#111;color:#fff;text-align:center}
+  #time{font-size:18vw;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+  #date{font-size:1.3rem;opacity:.7}
+  button{margin-top:1rem;font-size:1.1rem;padding:.7rem 1.4rem;border:0;border-radius:999px;background:#ffd36e;color:#222}
+</style>
+</head>
+<body>
+<div id="time">--:--:--</div>
+<div id="date"></div>
+<button id="fmt">Switch 12/24 hour</button>
+<script>
+  let h24=false;
+  fmt.onclick=()=>{h24=!h24;tick()};
+  function tick(){
+    const d=new Date();
+    time.textContent=d.toLocaleTimeString([], {hour12:!h24,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    date.textContent=d.toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'});
+  }
+  tick(); setInterval(tick,1000);
+</script>
+</body>
+</html>
