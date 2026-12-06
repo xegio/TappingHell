@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convergence Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Plan: one dark world, the dial is the only bright thing. Layout: slim header, square dial that fills the space, readout, speed buttons, one-line legend. */
+:root{
+  --bg:#1a1a1a; --panel:#242424; --line:#3a3a3a; --ink:#ececec; --muted:#8e8e8e; --red:#ff3333;
+  --mono:"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 14px/1.4 var(--mono);-webkit-text-size-adjust:100%}
+.app{display:flex;flex-direction:column;gap:10px;height:100%;min-height:560px;box-sizing:border-box;padding:12px 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<style>
+.bar{display:flex;justify-content:space-between;align-items:baseline;gap:12px;color:var(--muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.bar b{color:var(--ink);font-weight:500;letter-spacing:.1em}
+.bar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+</style>
+<header class="bar">
+  <b>Convergence Clock</b>
+  <span id="zone">Local time</span>
+</header>
+
+<style>
+.stage{flex:1;min-height:240px;min-width:0;display:grid;place-items:center}
+canvas{display:block}
+</style>
+<div class="stage" id="stage">
+  <canvas id="dial" role="img" aria-label="24-hour clock. All three hands meet on the current hour's numeral at the top of every hour."></canvas>
+</div>
+
+<style>
+.readout{display:flex;justify-content:center;align-items:baseline;gap:16px;flex-wrap:wrap}
+.readout #time{font-size:26px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.readout #rate{color:var(--muted);font-size:13px}
+</style>
+<div class="readout">
+  <span id="time">00:00:00.00</span>
+  <span id="rate">Live</span>
+</div>
+
+<style>
+.controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.controls button{font:500 13px var(--mono);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 14px;min-height:40px;cursor:pointer}
+.controls button:hover{border-color:#6a6a6a}
+.controls button[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#1a1a1a}
+.controls button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (max-width:520px){.controls{display:grid;grid-template-columns:repeat(3,1fr)}}
+</style>
+<div class="controls" role="group" aria-label="Clock speed">
+  <button type="button" data-speed="1" aria-pressed="true">Live</button>
+  <button type="button" data-speed="60" aria-pressed="false">60&times;</button>
+  <button type="button" data-speed="360" aria-pressed="false">360&times;</button>
+  <button type="button" data-speed="720" aria-pressed="false">720&times;</button>
+  <button type="button" data-speed="43200" aria-pressed="false">12 h/min</button>
+  <button type="button" data-speed="86400" aria-pressed="false">24 h/min</button>
+</div>
+
+<style>
+.legend{margin:0;text-align:center;color:var(--muted);font-size:12px;max-width:62ch;align-self:center}
+</style>
+<p class="legend">The red arm points at the hour. The pale arms mark :15, :30 and :45. At the top of every hour all three hands land on that hour's numeral and glow red. Live follows your clock; the other speeds run from the time on screen.</p>
+
+</div>
+
+<script>
+const C = 400, R = 350;               // drawing space is 800 x 800, scaled to fit
+
+/* PURE-START: all clock math lives here, no DOM */
+function norm(a){ return ((a % 360) + 360) % 360; }
+function angDist(a, b){ const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); }
+function hex2(n){ return n.toString(16).padStart(2, '0'); }
+function rgb(r, g, b){ return '#' + hex2(r) + hex2(g) + hex2(b); }
+function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+function clockState(ms){
+  const d = new Date(ms);
+  const hours = d.getHours(), minutes = d.getMinutes();
+  const seconds = d.getSeconds() + d.getMilliseconds() / 1000;
+  const total = hours + minutes / 60 + seconds / 3600;   // hours since midnight
+
+  const hourA = norm(15 * total);                         // meeting point, 15 deg/h clockwise
+  const minA  = norm(15 * total + 6 * (minutes + seconds / 60));
+  const secA  = norm(15 * total + 6 * seconds);
+  const face  = norm(-15 * total);                        // dial turns the other way, -15 deg/h
+
+  // Glow: 1.0 on the hour, fading to 0 one minute either side
+  let mf = (minutes + seconds / 60) % 60;
+  if (mf > 30) mf = 60 - mf;
+  const glow = mf <= 1 ? 1 - mf : 0;
+  const gb = Math.trunc(255 - 185 * glow);                // 255 white -> 70 red
+  const handColor = rgb(255, gb, gb);
+
+  const numerals = [];
+  for (let n = 1; n <= 12; n++){
+    const angle = norm(n * 30 + face);
+    const dist = angDist(angle, hourA);
+    const opacity = Math.max(0.15, 1 - (dist / 180) * 0.85);
+    const base = Math.trunc(85 + 35 * Math.cos(dist * Math.PI / 180));
+    const boost = dist <= 60 ? 135 * (1 - dist / 60) : 0;
+    const drop  = dist <= 60 ? 50 * (1 - dist / 60) : 0;
+    const red = clamp(Math.trunc(base + boost), 50, 255);
+    const gbv = clamp(Math.trunc(base - drop), 50, 255);
+    numerals.push({ n, angle, color: rgb(red, gbv, gbv), size: Math.trunc(24 + 12 * opacity) });
+  }
+  return { hours, minutes, seconds, hourA, minA, secA, face, handColor, numerals };
+}
+/* PURE-END */
+
+const canvas = document.getElementById('dial');
+const ctx = canvas.getContext('2d');
+const stage = document.getElementById('stage');
+let scale = 1;
+
+function resize(){
+  const size = Math.max(200, Math.floor(Math.min(stage.clientWidth, stage.clientHeight)));
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.style.width = size + 'px';
+  canvas.style.height = size + 'px';
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
+  scale = canvas.width / (C * 2);
+}
+
+function polar(a, r){
+  const t = (a - 90) * Math.PI / 180;
+  return [C + r * Math.cos(t), C + r * Math.sin(t)];
+}
+function line(a, r, width, color){
+  const [x, y] = polar(a, r);
+  ctx.strokeStyle = color; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(C, C); ctx.lineTo(x, y); ctx.stroke();
+}
+function pointer(a, len, width, color){          // long arm plus a short tail
+  line(a, len, width, color);
+  line(a + 180, len * 0.15, width, color);
+}
+
+function draw(s){
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(0, 0, C * 2, C * 2);
+  ctx.lineCap = 'round';
+
+  // rim
+  ctx.strokeStyle = '#444444'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(C, C, R, 0, Math.PI * 2); ctx.stroke();
+
+  // hour dots, they ride the rotating dial
+  ctx.fillStyle = '#666666';
+  for (let i = 0; i < 12; i++){
+    const [x, y] = polar(norm(i * 30 + s.face), R * 0.95);
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // numerals
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const m of s.numerals){
+    const [x, y] = polar(m.angle, R * 0.85);
+    ctx.fillStyle = m.color;
+    ctx.font = 'bold ' + m.size + 'px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillText(String(m.n), x, y);
+  }
+
+  // hands, back to front
+  pointer(s.secA, R * 0.90, 2, s.handColor);
+  pointer(s.minA, R * 0.75, 5, s.handColor);
+  line(s.hourA, R * 0.55, 10, '#ff3333');
+  for (const k of [90, 180, 270]) line(s.hourA + k, R * 0.90, 2, s.handColor);
+
+  // center cap
+  ctx.beginPath(); ctx.arc(C, C, 8, 0, Math.PI * 2);
+  ctx.fillStyle = '#ff3333'; ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+}
+
+/* time source: speed 1 is the real clock; anything else advances a simulated time */
+let speed = 1;
+let simMs = Date.now();
+let last = performance.now();
+
+const timeEl = document.getElementById('time');
+const rateEl = document.getElementById('rate');
+const buttons = [...document.querySelectorAll('.controls button')];
+
+function setSpeed(v, from){
+  speed = v;
+  simMs = (v === 1 || from == null) ? (v === 1 ? Date.now() : simMs) : from;
+  for (const b of buttons){
+    const on = Number(b.dataset.speed) === v;
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) rateEl.textContent = v === 1 ? 'Live' : b.textContent;
+  }
+}
+for (const b of buttons) b.addEventListener('click', () => setSpeed(Number(b.dataset.speed)));
+
+function frame(t){
+  const dt = Math.min(t - last, 100);              // a hidden tab must not leap ahead
+  last = t;
+  if (speed === 1) simMs = Date.now(); else simMs += dt * speed;
+  const s = clockState(simMs);
+  draw(s);
+  const p = (n, w) => String(n).padStart(w, '0');
+  timeEl.textContent = p(s.hours, 2) + ':' + p(s.minutes, 2) + ':' + p(Math.floor(s.seconds), 2) + '.' + p(Math.floor((s.seconds % 1) * 100), 2);
+  requestAnimationFrame(frame);
+}
+
+try {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz) document.getElementById('zone').textContent = tz.replace(/_/g, ' ');
+} catch (e) { /* keep the default label */ }
+
+new ResizeObserver(resize).observe(stage);
+resize();
+
+function start(saved){
+  if (saved && saved.speed && saved.speed !== 1) setSpeed(saved.speed, saved.simMs);
+  requestAnimationFrame(frame);
+}
+window.claude?.hot?.snapshot?.(() => ({ speed, simMs }));
+if (window.claude?.hot?.ready) window.claude.hot.ready(start);
+else start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>
